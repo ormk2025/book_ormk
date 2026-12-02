@@ -5,45 +5,53 @@ from django.utils.encoding import iri_to_uri
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_POST
-from django.db.models import Q
-from . import stats
+from django.urls import reverse
+from . import catalog, stats
 from .models import Facultet, Book, VideoLecture, Chapter, VirtualLab
 
 
 def index(request):
-    facultets = Facultet.objects.all()
-    last_books = Book.objects.filter(last_book=True)
-    total_books = Book.objects.count()
-    
-    search = request.GET.get('q')
-    
-    if search:
-        books = Book.objects.filter(
-            Q(name__icontains=search) | 
-            Q(author__icontains=search) | 
-            Q(year__icontains=search) | 
-            Q(specialty_code__icontains=search)
-        )
-    else:
-        books = last_books
-    
+    # Старые ссылки вида /?q=... ведут на каталог с поиском
+    if request.GET.get('q'):
+        return redirect(f"{reverse('books:all_books')}?{request.GET.urlencode()}")
     return render(request, 'index.html', {
-        'facultets': facultets,
-        'books': books,
-        'total_books': total_books,
-        'search': search
+        'facultets': Facultet.objects.all(),
+        'books': Book.objects.filter(last_book=True),
+        'total_books': Book.objects.count(),
+        'search_fields': catalog.FIELDS,
     })
 
 
 def all_books(request):
     facultets = Facultet.objects.all()
-    books = Book.objects.all().order_by('name')
-    total_books = books.count()
+    query = request.GET.get('q', '').strip()
+    field = request.GET.get('field', 'all')
+    facultet = request.GET.get('facultet', '')
+    year = request.GET.get('year', '')
+    specialty = request.GET.get('specialty', '')
+
+    all_qs = Book.objects.select_related('facultet').order_by('name')
+    books = all_qs
+    if facultet.isdigit():
+        books = books.filter(facultet_id=facultet)
+    if year.isdigit():
+        books = books.filter(year=year)
+    books = catalog.filter_books(books, query, field, specialty)
+
     return render(request, 'all_books.html', {
         'facultets': facultets,
         'books': books,
-        'total_books': total_books
+        'total_books': all_qs.count(),
+        'years': all_qs.order_by('-year').values_list('year', flat=True).distinct(),
+        'specialties': catalog.all_specialty_codes(all_qs),
+        'search_fields': catalog.FIELDS,
+        'f': {'q': query, 'field': field, 'facultet': facultet, 'year': year, 'specialty': specialty},
+        'filtered': any([query, facultet, year, specialty]),
     })
+
+
+def about(request):
+    return render(request, 'about.html', {'facultets': Facultet.objects.all()})
 
 
 def faculty_books(request, facultet_id):

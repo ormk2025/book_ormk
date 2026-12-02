@@ -56,7 +56,7 @@
 <body>
 <header class="header">
   <div class="logo">
-    <div class="log_p"><img src="{% static 'image/emblem.png' %}" alt="ЮКУ" /></div>
+    <div class="log_p"><a href="https://auezov.edu.kz/index.html" title="Сайт ЮКУ им. М.Ауэзова"><img src="{% static 'image/emblem.png' %}" alt="ЮКУ" /></a></div>
     <div class="site-title">ОТДЕЛ РАЗРАБОТКИ<br>МУЛЬТИМЕДИЙНОГО КОНТЕНТА</div>
     <div><button class="menu-toggle" onclick="toggleMenu()" aria-label="Меню">☰</button></div>
   </div>
@@ -73,7 +73,7 @@
         {% endfor %}
       </div>
     </div>
-    <a href="#contacts">КОНТАКТЫ</a>
+    <a href="{% url 'books:about' %}">КОНТАКТЫ</a>
   </nav>
 </header>
 

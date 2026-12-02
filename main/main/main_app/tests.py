@@ -37,10 +37,9 @@ class MediaTestCase(TestCase):
         self.facultet = Facultet.objects.create(name='Факультет')
 
     def create_book(self, **kwargs):
-        return Book.objects.create(
-            name='Книга', author='Автор', year=2026, annotation='Аннотация',
-            number=1, facultet=self.facultet, **kwargs,
-        )
+        fields = dict(name='Книга', author='Автор', year=2026, annotation='Аннотация',
+                      number=1, facultet=self.facultet)
+        return Book.objects.create(**{**fields, **kwargs})
 
     def read_index(self, book):
         book.refresh_from_db()
@@ -125,8 +124,7 @@ class PageTests(MediaTestCase):
 
         for url, expected in [
             (reverse('books:index'), 'hero-badge'),
-            (reverse('books:index') + '?q=Книга', 'Книга'),
-            (reverse('books:all_books'), 'Книга'),
+                        (reverse('books:all_books'), 'Книга'),
             (reverse('books:faculty_books', args=[self.facultet.pk]), 'Книга'),
             (reverse('books:book_detail', args=[zip_book.pk]), reverse('books:read_book', args=[zip_book.pk])),
             (reverse('books:book_detail', args=[web_book.pk]), 'Глава 1'),
@@ -247,6 +245,91 @@ class StatsTests(MediaTestCase):
         with patch('main_app.stats.Book.objects.filter', side_effect=OperationalError('locked')):
             response = self.client.get(reverse('books:read_book', args=[book.pk]), **BROWSER)
         self.assertEqual(response.status_code, 302)
+
+
+class CatalogTests(MediaTestCase):
+    def setUp(self):
+        super().setUp()
+        self.other = Facultet.objects.create(name='Юридический')
+        self.math = self.create_book(name='Высшая математика', author='Иванов И.И.', year=2024,
+                                     number=1705, specialty_code='6В061')
+        self.law = Book.objects.create(name='Құқық негіздері', author='Smith J.', year=2025, number=1800,
+                                       annotation='x', facultet=self.other, specialty_code='6B04210, 7M01')
+        self.common = self.create_book(name='Философия', author='Петров П.', year=2025, number=1900,
+                                       specialty_code='для всех образовательных программ')
+        self.url = reverse('books:all_books')
+
+    def names(self, **params):
+        return [book.name for book in self.client.get(self.url, params).context['books']]
+
+    def test_search_ignores_letter_case_in_russian_and_kazakh(self):
+        for query in ['математика', 'МАТЕМАТИКА', 'Высшая Математика', 'иванов']:
+            with self.subTest(query=query):
+                self.assertEqual(self.names(q=query), ['Высшая математика'])
+        self.assertEqual(self.names(q='ҚҰҚЫҚ'), ['Құқық негіздері'])
+
+    def test_search_by_code_with_cyrillic_or_latin_letters(self):
+        self.assertEqual(self.names(q='6B061'), ['Высшая математика'])
+        self.assertEqual(self.names(q='6в061'), ['Высшая математика'])
+
+    def test_search_by_year_and_registration_number(self):
+        self.assertEqual(self.names(q='1705'), ['Высшая математика'])
+        self.assertEqual(sorted(self.names(q='2025', field='year')), sorted(['Құқық негіздері', 'Философия']))
+
+    def test_search_in_selected_field_only(self):
+        self.assertEqual(self.names(q='Иванов', field='name'), [])
+        self.assertEqual(self.names(q='Иванов', field='author'), ['Высшая математика'])
+
+    def test_filters(self):
+        self.assertEqual(self.names(facultet=self.other.pk), ['Құқық негіздері'])
+        self.assertEqual(self.names(year=2024), ['Высшая математика'])
+        self.assertEqual(self.names(specialty='6B061'), ['Высшая математика', 'Философия'])
+        # Книги «для всех образовательных программ» подходят под любую специальность
+        self.assertEqual(sorted(self.names(specialty='7M01', year=2025)), sorted(['Құқық негіздері', 'Философия']))
+        self.assertEqual(self.names(specialty='7M01', facultet=self.other.pk), ['Құқық негіздері'])
+
+    def test_filter_options_and_table(self):
+        page = self.client.get(self.url)
+        self.assertEqual(page.context['specialties'], ['6B04210', '6B061', '7M01'])
+        self.assertEqual(list(page.context['years']), [2025, 2024])
+        self.assertContains(page, '<td class="num">1705</td>', html=True)
+        self.assertContains(page, '<td class="num">2024</td>', html=True)
+
+    def test_found_counter_and_empty_result(self):
+        page = self.client.get(self.url, {'q': 'нет такой книги'})
+        self.assertContains(page, 'Найдено: 0 из 3')
+        self.assertContains(page, 'Ничего не найдено')
+
+    def test_bad_parameters_do_not_break_page(self):
+        page = self.client.get(self.url, {'facultet': 'abc', 'year': 'x', 'field': 'zzz', 'q': 'математика'})
+        self.assertEqual(page.status_code, 200)
+        self.assertEqual([b.name for b in page.context['books']], ['Высшая математика'])
+
+    def test_home_search_form_and_old_links(self):
+        home = self.client.get(reverse('books:index'))
+        self.assertContains(home, f'action="{self.url}"')
+        self.assertContains(home, 'name="field"')
+        response = self.client.get(reverse('books:index'), {'q': 'Математика'})
+        self.assertRedirects(response, self.url + '?q=%D0%9C%D0%B0%D1%82%D0%B5%D0%BC%D0%B0%D1%82%D0%B8%D0%BA%D0%B0')
+
+
+class SitePagesTests(MediaTestCase):
+    def test_about_page(self):
+        page = self.client.get(reverse('books:about'))
+        self.assertContains(page, 'Чем мы занимаемся')
+        self.assertContains(page, 'content-ormk@auezov.edu.kz')
+
+    def test_logo_and_contacts_link_on_every_page(self):
+        book = self.create_book()
+        for url in [reverse('books:index'), reverse('books:all_books'), reverse('books:about'),
+                    reverse('books:video_lectures'), reverse('books:virtual_labs'),
+                    reverse('books:faculty_books', args=[self.facultet.pk]),
+                    reverse('books:book_detail', args=[book.pk])]:
+            with self.subTest(url=url):
+                page = self.client.get(url)
+                self.assertContains(page, 'href="https://auezov.edu.kz/index.html"')
+                self.assertContains(page, f'href="{reverse("books:about")}">КОНТАКТЫ</a>')
+                self.assertNotContains(page, 'Корпус Г')
 
 
 class AdminTests(MediaTestCase):

@@ -38,7 +38,7 @@ body::before {
 }
 
 main {
-  max-width: 1000px;
+  max-width: 1100px;
   margin: 120px auto 80px;
   background: rgba(255,255,255,0.9);
   backdrop-filter: blur(6px);
@@ -114,6 +114,41 @@ td:first-child {
   color: #0056b3;
 }
 
+
+/* Поиск и фильтры */
+.filters {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  gap: 10px;
+  margin-bottom: 24px;
+}
+.filters .row { display: flex; flex-wrap: wrap; gap: 10px; grid-column: 1 / -1; }
+.filters input, .filters select {
+  flex: 1 1 160px;
+  min-width: 0;
+  padding: 11px 14px;
+  font: inherit;
+  font-size: 15px;
+  border: 2px solid #e2e8f0;
+  border-radius: 10px;
+  background: #f8fafc;
+}
+.filters input:focus, .filters select:focus { outline: none; border-color: #0077cc; background: #fff; }
+.filters input[name=q] { flex: 3 1 260px; }
+.filters button, .filters .reset {
+  padding: 11px 22px;
+  border-radius: 10px;
+  font: inherit;
+  font-weight: 600;
+  font-size: 15px;
+  text-decoration: none;
+  cursor: pointer;
+}
+.filters button { border: 0; color: #fff; background: linear-gradient(135deg, #0077cc, #00aaff); }
+.filters .reset { color: #0a3d62; background: #eef4fa; }
+.found { margin: -8px 0 16px; color: #555; }
+td.num, th.num { white-space: nowrap; }
+
 /* футер */
 .footer {
   background: linear-gradient(135deg, #e3f2fd, #fafafa);
@@ -140,7 +175,7 @@ td:first-child {
 <body>
   <header class="header">
     <div class="logo">
-      <div class="log_p"><img src="{% static 'image/emblem.png' %}" alt="logo" /></div>
+      <div class="log_p"><a href="https://auezov.edu.kz/index.html" title="Сайт ЮКУ им. М.Ауэзова"><img src="{% static 'image/emblem.png' %}" alt="logo" /></a></div>
       <div class="site-title">ОТДЕЛ РАЗРАБОТКИ<br>МУЛЬТИМЕДИЙНОГО КОНТЕНТА</div>
       <div><button class="menu-toggle" onclick="toggleMenu()">☰</button></div>
     </div>
@@ -148,30 +183,61 @@ td:first-child {
       <a href="{% url 'books:index' %}">ГЛАВНАЯ</a>
       <a href="{% url 'books:all_books' %}" class="active">ВСЕ КНИГИ</a>
       <a href="{% url 'books:virtual_labs' %}">3D-ВИРТУАЛКИ <sup class="beta">бета</sup></a>
-      <a href="#contacts" onclick="scrollToFooter(event)">КОНТАКТЫ</a>
+      <a href="{% url 'books:about' %}">КОНТАКТЫ</a>
     </nav>
   </header>
 
   <main>
     <h1>Все книги ({{ total_books }})</h1>
+
+    <form class="filters" method="get">
+      <div class="row">
+        <input type="search" name="q" value="{{ f.q }}" placeholder="Название, автор, год, шифр или рег. номер" aria-label="Поиск">
+        <select name="field" aria-label="Где искать">
+          {% for key, value in search_fields.items %}<option value="{{ key }}"{% if key == f.field %} selected{% endif %}>{{ value.0 }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="row">
+        <select name="facultet" aria-label="Факультет">
+          <option value="">Все факультеты</option>
+          {% for facultet in facultets %}<option value="{{ facultet.id }}"{% if f.facultet == facultet.id|stringformat:"s" %} selected{% endif %}>{{ facultet.name }}</option>{% endfor %}
+        </select>
+        <select name="year" aria-label="Год">
+          <option value="">Все годы</option>
+          {% for year in years %}<option value="{{ year }}"{% if f.year == year|stringformat:"s" %} selected{% endif %}>{{ year }}</option>{% endfor %}
+        </select>
+        <select name="specialty" aria-label="Специальность">
+          <option value="">Все специальности</option>
+          {% for code in specialties %}<option value="{{ code }}"{% if f.specialty == code %} selected{% endif %}>{{ code }}</option>{% endfor %}
+        </select>
+        <button type="submit">Найти</button>
+        {% if filtered %}<a class="reset" href="{% url 'books:all_books' %}">Сбросить</a>{% endif %}
+      </div>
+    </form>
+    {% if filtered %}<p class="found">Найдено: {{ books|length }} из {{ total_books }}</p>{% endif %}
+
     <div class="table-container">
       <table>
         <thead>
           <tr>
-            <th>№</th>
+            <th class="num">№</th>
+            <th class="num">Рег. номер</th>
             <th>Автор</th>
             <th>Название книги</th>
+            <th class="num">Год</th>
           </tr>
         </thead>
         <tbody>
           {% for book in books %}
           <tr>
-            <td>{{ forloop.counter }}</td>
+            <td class="num">{{ forloop.counter }}</td>
+            <td class="num">{{ book.number }}</td>
             <td><a href="{% url 'books:book_detail' book.id %}">{{ book.author }}</a></td>
             <td><a href="{% url 'books:book_detail' book.id %}">{{ book.name }}</a></td>
+            <td class="num">{{ book.year }}</td>
           </tr>
           {% empty %}
-          <tr><td colspan="3" style="text-align:center;">Нет книг для отображения.</td></tr>
+          <tr><td colspan="5" style="text-align:center;">{% if filtered %}Ничего не найдено. Попробуйте изменить запрос или сбросить фильтры.{% else %}Нет книг для отображения.{% endif %}</td></tr>
           {% endfor %}
         </tbody>
       </table>

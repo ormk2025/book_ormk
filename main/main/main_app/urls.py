@@ -6,6 +6,7 @@ app_name = 'books'
 urlpatterns = [
     path('', views.index, name='index'),
     path('all/', views.all_books, name='all_books'),
+    path('about/', views.about, name='about'),
     path('faculty/<int:facultet_id>/', views.faculty_books, name='faculty_books'),
     path('book/<int:book_id>/', views.book_detail, name='book_detail'),
     path('book/<int:book_id>/read/', views.read_book, name='read_book'),

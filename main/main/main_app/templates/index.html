@@ -14,7 +14,7 @@
 <!-- ============ HEADER ============ -->
 <header class="header" id="mainHeader">
   <div class="logo">
-    <div class="log_p"><img src="{% static 'image/emblem.png' %}" alt="ЮКУ" /></div>
+    <div class="log_p"><a href="https://auezov.edu.kz/index.html" title="Сайт ЮКУ им. М.Ауэзова"><img src="{% static 'image/emblem.png' %}" alt="ЮКУ" /></a></div>
     <div class="site-title">ОТДЕЛ РАЗРАБОТКИ<br>МУЛЬТИМЕДИЙНОГО КОНТЕНТА</div>
     <div><button class="menu-toggle" onclick="toggleMenu()">☰</button></div>
   </div>
@@ -31,7 +31,7 @@
         {% endfor %}
       </div>
     </div>
-    <a href="#contacts" onclick="scrollToFooter(event)">КОНТАКТЫ</a>
+    <a href="{% url 'books:about' %}">КОНТАКТЫ</a>
   </nav>
 </header>
 
@@ -90,19 +90,13 @@
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;margin-right:8px;color:var(--primary);"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
       Найдите нужное издание
     </div>
-    <div class="search-row">
-      <select id="filter">
-        <option>Все поля</option>
-        <option>Автор</option>
-        <option>Название</option>
-        <option>Шифр специальности</option>
-        <option>Год</option>
+    <form class="search-row" method="get" action="{% url 'books:all_books' %}">
+      <select name="field" aria-label="Где искать">
+        {% for key, value in search_fields.items %}<option value="{{ key }}">{{ value.0 }}</option>{% endfor %}
       </select>
-      <form method="get" style="display:contents;">
-        <input type="text" name="q" placeholder="Введите название, автора или год..." />
-        <button type="submit" class="search-button">ПОИСК</button>
-      </form>
-    </div>
+      <input type="search" name="q" required placeholder="Введите название, автора, год или шифр..." aria-label="Поисковый запрос" />
+      <button type="submit" class="search-button">ПОИСК</button>
+    </form>
   </div>
 </main>
 
@@ -141,7 +135,7 @@
 
 <!-- ============ BOOKS SLIDER ============ -->
 <section class="books-section">
-  <h2 class="last reveal">{% if search %}Результаты поиска{% else %}Последние издания{% endif %}</h2>
+  <h2 class="last reveal">Последние издания</h2>
   <div class="swiper-container reveal">
     <div class="swiper-wrapper">
       {% if books %}
@@ -190,7 +184,7 @@
       <p><strong>Канцелярия</strong><br>8 (725-2) 21-01-41</p>
     </div>
     <div class="footer-column">
-      <h3>О нас</h3>
+      <h3><a href="{% url 'books:about' %}" style="font:inherit;color:inherit">О нас</a></h3>
       <p><strong>Отдел разработки мультимедийного контента</strong></p>
       <p>160012, город Шымкент,<br>проспект Тауке хана, 5, Корпус Д, ауд.201</p>
       <p><strong>Контактный телефон</strong><br>8 (725-2) 30-05-72</p>
