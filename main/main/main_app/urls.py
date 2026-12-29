@@ -1,5 +1,5 @@
 from django.urls import path
-from . import views
+from . import mcp, views
 
 app_name = 'books'
 
@@ -12,6 +12,8 @@ urlpatterns = [
     path('book/<int:book_id>/read/', views.read_book, name='read_book'),
     path('book/<int:book_id>/full/', views.book_full, name='book_full'),
     path('stats/visit/', views.visit, name='visit'),
+    path('mcp/', mcp.endpoint, name='mcp'),
+    path('mcp/<str:token>/', mcp.endpoint, name='mcp_with_token'),
     path('chapter/<int:chapter_id>/', views.chapter_detail, name='chapter_detail'),
     path('video-lectures/', views.video_lectures, name='video_lectures'),
     path('virtual-labs/', views.virtual_labs, name='virtual_labs'),

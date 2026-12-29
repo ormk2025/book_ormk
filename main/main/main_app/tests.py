@@ -1,4 +1,5 @@
 import io
+import json
 import os
 import re
 import shutil
@@ -15,7 +16,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from .models import Book, BookElement, Chapter, DailyVisits, Facultet, VideoLecture, VirtualLab
+from .models import ApiToken, Book, BookElement, Chapter, DailyVisits, Facultet, VideoLecture, VirtualLab
 
 
 def make_zip(files, name='book.zip'):
@@ -380,6 +381,153 @@ class WebBookTests(MediaTestCase):
         self.client.force_login(self.staff)
         for url in urls:
             self.assertContains(self.client.get(url), 'Черновик')
+
+
+PNG_1PX = ('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==')
+
+
+class McpTests(MediaTestCase):
+    def setUp(self):
+        super().setUp()
+        User = get_user_model()
+        self.worker = User.objects.create_user('worker')
+        self.other = User.objects.create_user('other')
+        self.token = self.make_token(self.worker)
+        self.url = reverse('books:mcp')
+
+    def make_token(self, user, **kwargs):
+        token = ApiToken(name='test', user=user, **kwargs)
+        raw = token.issue()
+        token.save()
+        return raw
+
+    def rpc(self, method, params=None, token=None, msg_id=1, url=None):
+        body = {'jsonrpc': '2.0', 'method': method, 'params': params or {}}
+        if msg_id is not None:
+            body['id'] = msg_id
+        return self.client.post(url or self.url, json.dumps(body), content_type='application/json',
+                                HTTP_AUTHORIZATION=f'Bearer {token or self.token}',
+                                HTTP_ACCEPT='application/json, text/event-stream')
+
+    def call(self, tool, /, _token=None, **arguments):
+        result = self.rpc('tools/call', {'name': tool, 'arguments': arguments}, token=_token).json()['result']
+        return result
+
+    def ok(self, tool, /, **arguments):
+        result = self.call(tool, **arguments)
+        self.assertFalse(result.get('isError'), result['content'][0]['text'])
+        return result.get('structuredContent', result['content'][0]['text'])
+
+    def create_book(self, **extra):
+        return self.ok('create_book', name='Практикум', author='Иванов И.И.', year=2026,
+                       faculty_id=self.facultet.pk, annotation='Для студентов.', **extra)
+
+    def test_requires_valid_token(self):
+        self.assertEqual(self.client.post(self.url, '{}', content_type='application/json').status_code, 401)
+        self.assertEqual(self.rpc('ping', token='wrong').status_code, 401)
+        ApiToken.objects.update(is_active=False)
+        self.assertEqual(self.rpc('ping').status_code, 401)
+
+    def test_protocol(self):
+        init = self.rpc('initialize', {'protocolVersion': '2025-06-18', 'capabilities': {},
+                                       'clientInfo': {'name': 't', 'version': '1'}}).json()
+        self.assertEqual(init['result']['protocolVersion'], '2025-06-18')
+        self.assertIn('tools', init['result']['capabilities'])
+        self.assertIn('get_formatting_guide', init['result']['instructions'])
+        self.assertEqual(self.rpc('notifications/initialized', msg_id=None).status_code, 202)
+        names = [t['name'] for t in self.rpc('tools/list').json()['result']['tools']]
+        self.assertIn('create_book', names)
+        self.assertEqual(self.rpc('nope').json()['error']['code'], -32601)
+        self.assertEqual(self.rpc('tools/call', {'name': 'nope'}).json()['error']['code'], -32602)
+        self.assertEqual(self.client.get(self.url).status_code, 405)
+
+    def test_token_in_url(self):
+        url = reverse('books:mcp_with_token', args=[self.token])
+        response = self.client.post(url, json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': 'ping'}),
+                                    content_type='application/json')
+        self.assertEqual(response.json()['result'], {})
+
+    def test_build_and_publish_book(self):
+        book = self.create_book(edition_type='Лабораторный практикум', reviewers='Петров П.П.')
+        book_id = book['book_id']
+        self.assertFalse(book['published'])
+        self.assertEqual(self.client.get(f'/book/{book_id}/').status_code, 404)
+
+        image = self.ok('upload_image', book_id=book_id, filename='Рисунок 1.png', data_base64=PNG_1PX)
+        self.assertTrue(image['url'].startswith(f'/media/web_books/{book_id}/'))
+        cover = self.ok('upload_image', book_id=book_id, filename='обложка.png', data_base64=PNG_1PX, as_cover=True)
+        self.assertTrue(cover['url'].startswith('/media/upload/'))
+
+        html = (f'<section class="wb-lab"><span class="wb-lab-label">Лабораторная работа 1.1</span>'
+                f'<h2>Влажность</h2><img src="{image["url"]}" alt="x" onerror="alert(1)"></section>'
+                '<script>alert(1)</script><p style="color:red">Текст</p>')
+        first = self.ok('add_chapter', book_id=book_id, title='Глава Б', html=html)
+        self.ok('add_chapter', book_id=book_id, title='Глава А', html='<p>Введение</p>', position=1)
+        stored = self.ok('get_chapter', chapter_id=first['chapter_id'])['html']
+        self.assertNotIn('<script', stored)
+        self.assertNotIn('onerror', stored)
+        self.assertNotIn('style=', stored)
+        self.assertIn('class="wb-lab"', stored)
+
+        info = self.ok('get_book', book_id=book_id)
+        self.assertEqual([c['title'] for c in info['chapters']], ['Глава А', 'Глава Б'])
+        self.assertEqual(info['reviewers'], 'Петров П.П.')
+
+        published = self.ok('publish_book', book_id=book_id)
+        self.assertTrue(published['published'])
+        self.assertTrue(published['url'].startswith('https://book.ukgu.kz/book/'))
+        page = self.client.get(f'/book/{book_id}/')
+        self.assertContains(page, 'Лабораторный практикум')
+        self.assertContains(page, 'Глава А')
+        self.assertEqual(Book.objects.get(pk=book_id).created_by, self.worker)
+
+    def test_cannot_touch_other_peoples_or_zip_books(self):
+        book_id = self.create_book()['book_id']
+        other_token = self.make_token(self.other)
+        result = self.call('add_chapter', _token=other_token, book_id=book_id, title='x', html='<p>x</p>')
+        self.assertTrue(result['isError'])
+        zip_book = MediaTestCase.create_book(self, mobile_zip=make_zip({'index.html': 'x'}))
+        self.assertTrue(self.call('update_book', book_id=zip_book.pk, name='x')['isError'])
+        self.assertEqual(Book.objects.get(pk=zip_book.pk).name, 'Книга')
+
+    def test_find_books(self):
+        self.create_book()
+        MediaTestCase.create_book(self, name='Высшая МАТЕМАТИКА')
+        draft = MediaTestCase.create_book(self, name='Чужой черновик', is_published=False)
+        found = self.ok('find_books', query='математика')['books']
+        self.assertEqual([b['name'] for b in found], ['Высшая МАТЕМАТИКА'])
+        self.assertFalse(found[0]['editable'])
+        names = [b['name'] for b in self.ok('find_books')['books']]
+        self.assertIn('Практикум', names)
+        self.assertNotIn(draft.name, names)
+
+    def test_bad_arguments_are_reported_to_claude(self):
+        result = self.call('create_book', name='Без автора')
+        self.assertTrue(result['isError'])
+        self.assertIn('author', result['content'][0]['text'])
+        self.assertTrue(self.call('create_book', name='x', author='y', year=2026, annotation='z', faculty_id=999)['isError'])
+        book_id = self.create_book()['book_id']
+        self.assertTrue(self.call('upload_image', book_id=book_id, data_base64='bm90IGFuIGltYWdl')['isError'])
+        self.assertTrue(self.call('publish_book', book_id=book_id)['isError'])
+
+    def test_batch_request(self):
+        body = [{'jsonrpc': '2.0', 'id': 1, 'method': 'ping'}, {'jsonrpc': '2.0', 'method': 'notifications/initialized'}]
+        response = self.client.post(self.url, json.dumps(body), content_type='application/json',
+                                    HTTP_AUTHORIZATION=f'Bearer {self.token}')
+        self.assertEqual(len(response.json()), 1)
+
+    def test_admin_shows_new_token_once(self):
+        admin_user = get_user_model().objects.create_superuser('boss', 'b@example.com', 'x')
+        self.client.force_login(admin_user)
+        response = self.client.post(reverse('admin:main_app_apitoken_add'),
+                                    {'name': 'Ассистент', 'user': self.worker.pk, 'is_active': 'on'}, follow=True)
+        created = ApiToken.objects.get(name='Ассистент')
+        shown = [str(m) for m in response.context['messages']]
+        raw = re.search(r'Токен: <code>([^<]+)</code>', shown[0]).group(1)
+        self.assertEqual(ApiToken.authenticate(raw), created)
+        self.assertNotIn(raw, created.token_hash)
+        created.refresh_from_db()
+        self.assertIsNotNone(created.last_used_at)
 
 
 class AdminTests(MediaTestCase):

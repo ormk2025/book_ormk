@@ -1,10 +1,10 @@
-from django.contrib import admin
+from django.contrib import admin, messages
 from django.urls import reverse
 from django.utils.html import format_html
 from adminsortable2.admin import SortableAdminBase, SortableStackedInline, SortableTabularInline
 from django_summernote.admin import SummernoteModelAdmin, SummernoteInlineModelAdmin
 
-from .models import Book, Facultet, VideoLecture, Chapter, BookElement, VirtualLab, DailyVisits
+from .models import Book, Facultet, VideoLecture, Chapter, BookElement, VirtualLab, DailyVisits, ApiToken
 
 
 @admin.register(Facultet)
@@ -25,6 +25,48 @@ class FacultetAdmin(admin.ModelAdmin):
 class VideoLectureAdmin(admin.ModelAdmin):
     list_display = ('title', 'video_file')
     search_fields = ('title',)
+
+
+@admin.register(ApiToken)
+class ApiTokenAdmin(admin.ModelAdmin):
+    """Токены MCP-сервера. Значение токена показывается один раз, при создании."""
+    list_display = ('name', 'user', 'prefix', 'is_active', 'created_at', 'last_used_at')
+    list_filter = ('is_active',)
+    search_fields = ('name', 'user__username')
+
+    def get_fields(self, request, obj=None):
+        return ('name', 'user', 'is_active') if obj is None else ('name', 'user', 'is_active', 'prefix', 'created_at', 'last_used_at')
+
+    def get_readonly_fields(self, request, obj=None):
+        return () if obj is None else ('user', 'prefix', 'created_at', 'last_used_at')
+
+    def save_model(self, request, obj, form, change):
+        raw = None if change else obj.issue()
+        super().save_model(request, obj, form, change)
+        if raw:
+            url = request.build_absolute_uri(reverse('books:mcp'))
+            messages.warning(request, format_html(
+                'Токен создан. Скопируйте его сейчас: больше он показан не будет.<br>'
+                'Токен: <code>{}</code><br>'
+                'Для Claude Code: <code>claude mcp add --transport http book {} --header "Authorization: Bearer {}"</code><br>'
+                'Для claude.ai (Настройки → Коннекторы → Добавить свой): <code>{}{}/</code>',
+                raw, url, raw, url, raw,
+            ))
+
+    def has_module_permission(self, request):
+        return request.user.is_superuser
+
+    def has_view_permission(self, request, obj=None):
+        return request.user.is_superuser
+
+    def has_add_permission(self, request):
+        return request.user.is_superuser
+
+    def has_change_permission(self, request, obj=None):
+        return request.user.is_superuser
+
+    def has_delete_permission(self, request, obj=None):
+        return request.user.is_superuser
 
 
 @admin.register(DailyVisits)
@@ -88,7 +130,7 @@ class BookAdmin(SortableAdminBase, admin.ModelAdmin):
 
     fieldsets = (
         ("Основное", {
-            'fields': ('name', 'author', 'year', 'facultet', 'specialty_code', 'number', 'last_book', 'is_published'),
+            'fields': ('name', 'author', 'year', 'facultet', 'specialty_code', 'number', 'last_book', 'is_published', 'created_by'),
         }),
         ("Титульный лист веб-книги", {
             'classes': ('collapse',),
@@ -108,7 +150,7 @@ class BookAdmin(SortableAdminBase, admin.ModelAdmin):
             'description': "Загрузите ZIP-архив — он автоматически распакуется.",
         }),
     )
-    readonly_fields = ('mobile_folder',)
+    readonly_fields = ('mobile_folder', 'created_by')
 
     def cover_preview(self, obj):
         if obj.title_image:

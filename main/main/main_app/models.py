@@ -1,6 +1,9 @@
 from django.core.validators import FileExtensionValidator
 from django.db import models
+from django.utils import timezone
+import hashlib
 import logging
+import secrets
 import os
 import shutil
 import tempfile
@@ -59,6 +62,10 @@ class Book(models.Model):
     bbk = models.CharField(max_length=100, blank=True, default="", db_default="", verbose_name="ББК")
     isbn = models.CharField(max_length=100, blank=True, default="", db_default="", verbose_name="ISBN")
     reviewers = models.TextField(blank=True, default="", db_default="", verbose_name="Рецензенты")
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, editable=False,
+        related_name='+', verbose_name="Создана через MCP сотрудником",
+    )
     approval = models.TextField(
         blank=True, default="", db_default="", verbose_name="Рекомендовано к изданию",
         help_text="Например: «Рекомендовано к изданию учёным советом ЮКУ им. М.Ауэзова (протокол № … от …)».",
@@ -255,3 +262,47 @@ class DailyVisits(models.Model):
 
     def __str__(self):
         return f"{self.date:%d.%m.%Y}: {self.visitors}"
+
+
+def hash_token(raw):
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
+class ApiToken(models.Model):
+    """Токен сотрудника для MCP-сервера: им Claude создаёт и публикует веб-книги."""
+    name = models.CharField(max_length=200, verbose_name="Для чего / кому")
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, verbose_name="Сотрудник",
+        help_text="Книги, созданные этим токеном, будут записаны на этого сотрудника.",
+    )
+    prefix = models.CharField(max_length=12, editable=False, verbose_name="Начало токена")
+    token_hash = models.CharField(max_length=64, unique=True, editable=False)
+    is_active = models.BooleanField(default=True, verbose_name="Действует")
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name="Создан")
+    last_used_at = models.DateTimeField(null=True, blank=True, editable=False, verbose_name="Последнее использование")
+
+    class Meta:
+        ordering = ["-created_at"]
+        verbose_name = "MCP-токен"
+        verbose_name_plural = "MCP-токены"
+
+    def __str__(self):
+        return f"{self.name} ({self.prefix}…)"
+
+    def issue(self):
+        """Создаёт новое значение токена и возвращает его. Сохраняется только хеш."""
+        raw = secrets.token_urlsafe(32)
+        self.prefix = raw[:8]
+        self.token_hash = hash_token(raw)
+        return raw
+
+    @classmethod
+    def authenticate(cls, raw):
+        if not raw:
+            return None
+        token = cls.objects.select_related('user').filter(
+            token_hash=hash_token(raw), is_active=True, user__is_active=True,
+        ).first()
+        if token:
+            cls.objects.filter(pk=token.pk).update(last_used_at=timezone.now())
+        return token

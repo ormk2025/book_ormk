@@ -56,6 +56,9 @@ if not SECRET_KEY:
 
 ALLOWED_HOSTS = env_list('DJANGO_ALLOWED_HOSTS', 'localhost,127.0.0.1')
 
+# Внешний адрес сайта: для ссылок, которые MCP-сервер отдаёт Claude
+SITE_URL = os.environ.get('DJANGO_SITE_URL', 'https://book.ukgu.kz')
+
 CSRF_TRUSTED_ORIGINS = env_list(
     'DJANGO_CSRF_TRUSTED_ORIGINS',
     'https://book.ukgu.kz',
@@ -102,6 +105,7 @@ JAZZMIN_SETTINGS = {
         "main_app.VideoLecture": "fas fa-video",
         "main_app.VirtualLab": "fas fa-cube",
         "main_app.DailyVisits": "fas fa-chart-line",
+        "main_app.ApiToken": "fas fa-key",
         "main_app.Chapter": "fas fa-list-ol",
         "main_app.BookElement": "fas fa-align-left",
     },
