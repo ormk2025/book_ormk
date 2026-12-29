@@ -6,7 +6,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_POST
 from django.urls import reverse
-from . import catalog, stats
+from . import catalog, stats, webbook
 from .models import Facultet, Book, VideoLecture, Chapter, VirtualLab
 
 
@@ -16,8 +16,8 @@ def index(request):
         return redirect(f"{reverse('books:all_books')}?{request.GET.urlencode()}")
     return render(request, 'index.html', {
         'facultets': Facultet.objects.all(),
-        'books': Book.objects.filter(last_book=True),
-        'total_books': Book.objects.count(),
+        'books': Book.objects.filter(last_book=True, is_published=True),
+        'total_books': Book.objects.filter(is_published=True).count(),
         'search_fields': catalog.FIELDS,
     })
 
@@ -30,7 +30,7 @@ def all_books(request):
     year = request.GET.get('year', '')
     specialty = request.GET.get('specialty', '')
 
-    all_qs = Book.objects.select_related('facultet').order_by('name')
+    all_qs = Book.objects.filter(is_published=True).select_related('facultet').order_by('name')
     books = all_qs
     if facultet.isdigit():
         books = books.filter(facultet_id=facultet)
@@ -56,7 +56,7 @@ def about(request):
 
 def faculty_books(request, facultet_id):
     facultet = get_object_or_404(Facultet, id=facultet_id)
-    books = Book.objects.filter(facultet=facultet)
+    books = Book.objects.filter(facultet=facultet, is_published=True)
     facultets = Facultet.objects.all()
     return render(request, 'faculty_books.html', {
         'facultets': facultets,
@@ -66,15 +66,14 @@ def faculty_books(request, facultet_id):
 
 
 def book_detail(request, book_id):
-    book = get_object_or_404(Book, id=book_id)
+    book = get_object_or_404(Book.visible_to(request.user), id=book_id)
     facultets = Facultet.objects.all()
 
     if book.is_web_book:
-        chapters = book.chapters.all()
         return render(request, 'book_detail_web.html', {
             'book': book,
             'facultets': facultets,
-            'chapters': chapters,
+            'chapters': webbook.book_contents(book),
         })
 
     index_html_path = book.get_index_html_path()
@@ -86,26 +85,32 @@ def book_detail(request, book_id):
 
 
 def chapter_detail(request, chapter_id):
-    chapter = get_object_or_404(Chapter, id=chapter_id)
+    chapter = get_object_or_404(Chapter, id=chapter_id, book__in=Book.visible_to(request.user))
     book = chapter.book
-    facultets = Facultet.objects.all()
-    chapters = book.chapters.all()
-    elements = chapter.elements.all()
-    chapter_ids = list(chapters.values_list('id', flat=True))
-    idx = chapter_ids.index(chapter.id)
-    prev_chapter = chapters[idx - 1] if idx > 0 else None
-    next_chapter = chapters[idx + 1] if idx + 1 < len(chapter_ids) else None
+    contents = webbook.book_contents(book)
+    idx = next(i for i, item in enumerate(contents) if item['chapter'].id == chapter.id)
     response = render(request, 'chapter_detail.html', {
         'book': book,
         'chapter': chapter,
-        'chapters': chapters,
-        'elements': elements,
-        'facultets': facultets,
-        'prev_chapter': prev_chapter,
-        'next_chapter': next_chapter,
+        'number': idx + 1,
+        'chapters': contents,
+        'content': contents[idx]['html'],
+        'facultets': Facultet.objects.all(),
+        'prev_chapter': contents[idx - 1]['chapter'] if idx > 0 else None,
+        'next_chapter': contents[idx + 1]['chapter'] if idx + 1 < len(contents) else None,
     })
-    stats.count_reader(request, response, book, path='/chapter/')
+    if book.is_published:
+        stats.count_reader(request, response, book, path='/chapter/')
     return response
+
+
+def book_full(request, book_id):
+    """Вся веб-книга на одной странице: для чтения подряд и печати в PDF."""
+    book = get_object_or_404(Book.visible_to(request.user), id=book_id)
+    contents = webbook.book_contents(book)
+    if not contents:
+        raise Http404
+    return render(request, 'book_full.html', {'book': book, 'chapters': contents})
 
 
 
@@ -136,7 +141,7 @@ def virtual_lab_detail(request, lab_id):
 @require_GET
 def read_book(request, book_id):
     """Считает читателя и открывает файл ZIP-книги."""
-    book = get_object_or_404(Book, id=book_id)
+    book = get_object_or_404(Book, id=book_id, is_published=True)
     index_html_path = book.get_index_html_path()
     if not index_html_path:
         raise Http404

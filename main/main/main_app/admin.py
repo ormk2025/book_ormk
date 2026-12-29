@@ -77,10 +77,10 @@ class BookElementInline(SortableStackedInline, SummernoteInlineModelAdmin):
 class BookAdmin(SortableAdminBase, admin.ModelAdmin):
     list_display = (
         'cover_preview', 'name', 'author', 'year', 'facultet',
-        'book_type_badge', 'last_book', 'number', 'readers',
+        'book_type_badge', 'is_published', 'last_book', 'number', 'readers',
     )
     list_display_links = ('cover_preview', 'name')
-    list_filter = ('facultet', 'last_book', 'year')
+    list_filter = ('is_published', 'facultet', 'last_book', 'year')
     search_fields = ('name', 'author', 'specialty_code', 'year')
     list_per_page = 30
     autocomplete_fields = ('facultet',)
@@ -88,7 +88,11 @@ class BookAdmin(SortableAdminBase, admin.ModelAdmin):
 
     fieldsets = (
         ("Основное", {
-            'fields': ('name', 'author', 'year', 'facultet', 'specialty_code', 'number', 'last_book'),
+            'fields': ('name', 'author', 'year', 'facultet', 'specialty_code', 'number', 'last_book', 'is_published'),
+        }),
+        ("Титульный лист веб-книги", {
+            'classes': ('collapse',),
+            'fields': ('edition_type', 'department', 'city', 'approval', 'reviewers', 'udk', 'bbk', 'isbn'),
         }),
         ("Обложка и аннотация", {
             'fields': ('title_image', 'annotation'),

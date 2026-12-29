@@ -1,0 +1,46 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{ book.name }} — вся книга</title>
+  {% include 'includes/webbook_head.html' %}
+</head>
+<body class="wb wb-full">
+  <div class="wb-toolbar">
+    <a href="{% url 'books:book_detail' book.id %}">← К книге</a>
+    {% if not book.is_published %}<span>Черновик: студенты эту книгу не видят</span>{% endif %}
+    <button type="button" onclick="window.print()">Печать / сохранить в PDF</button>
+  </div>
+
+  <article class="wb-sheet wb-titlepage">
+    {% include 'includes/webbook_titlepage.html' %}
+  </article>
+
+  <section class="wb-sheet">
+    {% include 'includes/webbook_imprint.html' %}
+    <div class="wb-annotation" style="margin-top:24px">{% if book.description %}{{ book.description|safe }}{% else %}{{ book.annotation|linebreaksbr }}{% endif %}</div>
+  </section>
+
+  <section class="wb-sheet wb-toc" style="border-radius:0;border:0">
+    <h2>Содержание</h2>
+    <ol>
+      {% for item in chapters %}
+      <li>
+        <a class="wb-toc-chapter" href="#chapter-{{ item.number }}"><span class="wb-toc-num">{{ item.number }}</span><span>{{ item.chapter.title }}</span></a>
+        <div class="wb-toc-sub">{% for h in item.headings %}{% if h.level == 2 %}<a href="#{{ h.anchor }}">{{ h.title }}</a>{% endif %}{% endfor %}</div>
+      </li>
+      {% endfor %}
+    </ol>
+  </section>
+
+  {% for item in chapters %}
+  <section class="wb-sheet" id="chapter-{{ item.number }}">
+    <div class="wb-chapter-num">Глава {{ item.number }}</div>
+    <h1>{{ item.chapter.title }}</h1>
+    <div class="wb-content">{{ item.html }}</div>
+  </section>
+  {% endfor %}
+</body>
+</html>

@@ -1,0 +1,9 @@
+{% load static %}
+<div class="tp-org">М.Әуезов атындағы Оңтүстік Қазақстан университеті<br>Южно-Казахстанский университет им. М.Ауэзова</div>
+{% if book.facultet or book.department %}<div class="tp-unit">{{ book.facultet.name }}{% if book.department %}<br>Кафедра «{{ book.department }}»{% endif %}</div>{% endif %}
+<img class="tp-emblem" src="{% static 'image/emblem.png' %}" alt="" />
+<div class="tp-authors">{{ book.author }}</div>
+<h1 class="tp-title">{{ book.name }}</h1>
+{% if book.edition_type %}<div class="tp-kind">{{ book.edition_type }}</div>{% endif %}
+{% if book.approval %}<p class="tp-approval">{{ book.approval }}</p>{% endif %}
+<div class="tp-place">{{ book.city|default:"Шымкент" }}, {{ book.year }}</div>

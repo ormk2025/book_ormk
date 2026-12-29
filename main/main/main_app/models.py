@@ -43,6 +43,26 @@ class Book(models.Model):
     )
     specialty_code = models.CharField(max_length=300, null=True, blank=True)
     readers = models.PositiveIntegerField(default=0, db_default=0, editable=False, verbose_name="Читателей")
+    is_published = models.BooleanField(
+        default=True, db_default=True, verbose_name="Опубликована",
+        help_text="Неопубликованную книгу видят только сотрудники, вошедшие в админку.",
+    )
+
+    # Титульный лист и выходные данные веб-книги
+    edition_type = models.CharField(
+        max_length=200, blank=True, default="", db_default="", verbose_name="Вид издания",
+        help_text="Например: «Учебное пособие», «Лабораторный практикум».",
+    )
+    department = models.CharField(max_length=300, blank=True, default="", db_default="", verbose_name="Кафедра")
+    city = models.CharField(max_length=100, blank=True, default="Шымкент", db_default="Шымкент", verbose_name="Город")
+    udk = models.CharField(max_length=100, blank=True, default="", db_default="", verbose_name="УДК")
+    bbk = models.CharField(max_length=100, blank=True, default="", db_default="", verbose_name="ББК")
+    isbn = models.CharField(max_length=100, blank=True, default="", db_default="", verbose_name="ISBN")
+    reviewers = models.TextField(blank=True, default="", db_default="", verbose_name="Рецензенты")
+    approval = models.TextField(
+        blank=True, default="", db_default="", verbose_name="Рекомендовано к изданию",
+        help_text="Например: «Рекомендовано к изданию учёным советом ЮКУ им. М.Ауэзова (протокол № … от …)».",
+    )
 
     description = models.TextField(
         blank=True,
@@ -53,6 +73,11 @@ class Book(models.Model):
 
     def __str__(self):
         return self.name
+
+    @classmethod
+    def visible_to(cls, user):
+        """Черновики видят только сотрудники."""
+        return cls.objects.all() if user.is_staff else cls.objects.filter(is_published=True)
 
     @property
     def is_web_book(self):

@@ -332,6 +332,56 @@ class SitePagesTests(MediaTestCase):
                 self.assertNotContains(page, 'Корпус Г')
 
 
+class WebBookTests(MediaTestCase):
+    def setUp(self):
+        super().setUp()
+        self.book = self.create_book(name='Практикум по муке', edition_type='Лабораторный практикум',
+                                     department='Технология хлеба', udk='664.641', reviewers='Петров П.П.')
+        self.chapter = Chapter.objects.create(book=self.book, title='Физико-химические показатели', order=1)
+        BookElement.objects.create(chapter=self.chapter, order=1, content=(
+            '<section class="wb-lab"><h2>Влажность</h2><p>Текст</p></section>'
+            '<h2 id="own-id">Зольность</h2><h3>Расчёт</h3>'))
+        Chapter.objects.create(book=self.book, title='Литература', order=2)
+        self.staff = get_user_model().objects.create_user('staff', password='x', is_staff=True)
+
+    def test_title_page_and_contents(self):
+        page = self.client.get(reverse('books:book_detail', args=[self.book.pk]))
+        for text in ['Лабораторный практикум', 'Кафедра «Технология хлеба»', '664.641', 'Петров П.П.',
+                     'Шымкент, 2026', 'Физико-химические показатели']:
+            self.assertContains(page, text)
+        chapter_url = reverse('books:chapter_detail', args=[self.chapter.pk])
+        self.assertContains(page, f'href="{chapter_url}#c1-s1">Влажность</a>', html=False)
+        self.assertContains(page, f'href="{chapter_url}#own-id">Зольность</a>', html=False)
+
+    def test_chapter_has_anchors_and_navigation(self):
+        page = self.client.get(reverse('books:chapter_detail', args=[self.chapter.pk]))
+        self.assertContains(page, '<h2 id="c1-s1">Влажность</h2>', html=True)
+        self.assertContains(page, '<h2 id="own-id">Зольность</h2>', html=True)
+        self.assertContains(page, 'Глава 1')
+        self.assertContains(page, 'Литература')
+
+    def test_full_book_for_print(self):
+        page = self.client.get(reverse('books:book_full', args=[self.book.pk]))
+        self.assertContains(page, 'window.print()')
+        self.assertContains(page, 'id="chapter-2"')
+        zip_book = self.create_book(mobile_zip=make_zip({'index.html': 'x'}))
+        self.assertEqual(self.client.get(reverse('books:book_full', args=[zip_book.pk])).status_code, 404)
+
+    def test_drafts_hidden_from_readers_but_visible_to_staff(self):
+        self.book.is_published = False
+        self.book.save()
+        urls = [reverse('books:book_detail', args=[self.book.pk]),
+                reverse('books:chapter_detail', args=[self.chapter.pk]),
+                reverse('books:book_full', args=[self.book.pk])]
+        for url in urls:
+            self.assertEqual(self.client.get(url).status_code, 404)
+        for listing in [reverse('books:all_books'), reverse('books:faculty_books', args=[self.facultet.pk])]:
+            self.assertNotContains(self.client.get(listing), 'Практикум по муке')
+        self.client.force_login(self.staff)
+        for url in urls:
+            self.assertContains(self.client.get(url), 'Черновик')
+
+
 class AdminTests(MediaTestCase):
     def setUp(self):
         super().setUp()

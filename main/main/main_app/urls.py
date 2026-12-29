@@ -10,6 +10,7 @@ urlpatterns = [
     path('faculty/<int:facultet_id>/', views.faculty_books, name='faculty_books'),
     path('book/<int:book_id>/', views.book_detail, name='book_detail'),
     path('book/<int:book_id>/read/', views.read_book, name='read_book'),
+    path('book/<int:book_id>/full/', views.book_full, name='book_full'),
     path('stats/visit/', views.visit, name='visit'),
     path('chapter/<int:chapter_id>/', views.chapter_detail, name='chapter_detail'),
     path('video-lectures/', views.video_lectures, name='video_lectures'),

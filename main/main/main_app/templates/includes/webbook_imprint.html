@@ -1,0 +1,8 @@
+{% if book.udk or book.bbk or book.isbn or book.reviewers %}
+<div class="wb-imprint">
+  {% if book.udk %}<p><b>УДК</b> {{ book.udk }}</p>{% endif %}
+  {% if book.bbk %}<p><b>ББК</b> {{ book.bbk }}</p>{% endif %}
+  {% if book.reviewers %}<p><b>Рецензенты:</b><br>{{ book.reviewers|linebreaksbr }}</p>{% endif %}
+  {% if book.isbn %}<p><b>ISBN</b> {{ book.isbn }}</p>{% endif %}
+</div>
+{% endif %}

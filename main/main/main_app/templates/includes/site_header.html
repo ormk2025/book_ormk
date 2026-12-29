@@ -1,0 +1,23 @@
+{% load static %}
+<header class="header">
+  <div class="logo">
+    <div class="log_p"><a href="https://auezov.edu.kz/index.html" title="Сайт ЮКУ им. М.Ауэзова"><img src="{% static 'image/emblem.png' %}" alt="ЮКУ" /></a></div>
+    <div class="site-title">ОТДЕЛ РАЗРАБОТКИ<br>МУЛЬТИМЕДИЙНОГО КОНТЕНТА</div>
+    <div><button class="menu-toggle" onclick="toggleMenu()" aria-label="Меню">☰</button></div>
+  </div>
+  <nav class="nav" id="navMenu">
+    <a href="{% url 'books:index' %}">ГЛАВНАЯ</a>
+    <a href="{% url 'books:all_books' %}">ВСЕ КНИГИ</a>
+    <a href="{% url 'books:video_lectures' %}">ВИДЕОЛЕКЦИИ</a>
+    <a href="{% url 'books:virtual_labs' %}">3D-ВИРТУАЛКИ <sup class="beta">бета</sup></a>
+    <div class="dropdown">
+      <a href="#" onclick="toggleDropdown(event)">КАТАЛОГ</a>
+      <div class="dropdown-content" id="dropdownMenu">
+        {% for facultet in facultets %}
+          <a href="{% url 'books:faculty_books' facultet.id %}">{{ facultet.name }}</a>
+        {% endfor %}
+      </div>
+    </div>
+    <a href="{% url 'books:about' %}">КОНТАКТЫ</a>
+  </nav>
+</header>
